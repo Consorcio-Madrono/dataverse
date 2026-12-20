@@ -48,7 +48,6 @@ import jakarta.enterprise.inject.spi.CDI;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonValue;
 import jakarta.json.JsonValue.ValueType;
-import static edu.harvard.iq.dataverse.pidproviders.doi.datacite.DOIDataCiteRegisterService.getLanguageCode; // MADROÑO. Get the lang iso code
 
 public class XmlMetadataTemplate {
 
@@ -844,18 +843,32 @@ public class XmlMetadataTemplate {
 
     // 9, Language (MA), language
     private void writeLanguage(XMLStreamWriter xmlw, DvObject dvObject) throws XMLStreamException {
-        // TODO MADROÑO DECISION (6.13 merge): upstream 6.13 now writes DataCite
-        // language only when there is exactly one citation language entry.
-        // Madroño behaviour (first of getOrigLanguages()) kept for now so
-        // multi-language datasets keep exporting a language; decide after
-        // comparing both against a multi-language dataset in rehearsal.
-        // MADROÑO BEGIN
-        if (dvObject instanceof Dataset dataset) {
-            List<String> languageList= dataset.getLatestVersion().getOrigLanguages();
-            if (languageList!= null && !languageList.isEmpty())
-                XmlWriterUtil.writeFullElement(xmlw, "language", getLanguageCode (languageList.get(0)));
+        // Spec indicates one 'primary' language. Sending a language iff there is only
+        // one citation mdb language entry (Could send first entry if there are several and/or default to the machine's default lang, or use the dataset's metadatalang?)
+        if (dvObject.isInstanceofDataFile()) {
+            dvObject = dvObject.getOwner();
         }
-        // MADROÑO END
+        if (!(dvObject instanceof Dataset dataset)) {
+            return;
+        }
+
+        DatasetVersion dv = dataset.getLatestVersionForCopy();
+        if (dv == null) {
+            return;
+        }
+        Optional<DatasetField> dsf = dv.getDatasetFields().stream().filter(f -> f.getDatasetFieldType().getName().equals(DatasetFieldConstant.language)).findFirst();
+        if (dsf.isPresent()) {
+            String languageIdentifier = null;
+            List<ControlledVocabularyValue> controlledVocabularyValues = dsf.get().getControlledVocabularyValues();
+            if (controlledVocabularyValues != null && controlledVocabularyValues.size() == 1) {
+                ControlledVocabularyValue cvv = controlledVocabularyValues.get(0);
+                languageIdentifier = cvv.getIdentifier();
+            }
+            // 'Not applicable' has no identifier - we want to skip it.
+            if (StringUtils.isNotBlank(languageIdentifier)) {
+                XmlWriterUtil.writeFullElement(xmlw, "language", StringEscapeUtils.escapeXml10(languageIdentifier));
+            }
+        }
         return;
 
     }

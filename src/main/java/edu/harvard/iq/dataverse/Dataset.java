@@ -743,11 +743,6 @@ public class Dataset extends DvObjectContainer {
         this.thumbnailFile = thumbnailFile;
     }
 
-    // TODO MADROÑO DECISION (6.13 merge): upstream now returns the logo URL when
-    // thumbnailFile != null || !isUseGenericThumbnail(), which appears to fix the
-    // thumbnail bug the Madroño workaround addressed. Upstream version kept;
-    // verify custom-logo / generic / no-thumbnail datasets in sandbox rehearsal
-    // before dropping the Madroño version for good.
     public String getThumbnailUrl() {
         if (thumbnailFile != null || !isUseGenericThumbnail()) {
             return SystemConfig.getDataverseSiteUrlStatic() + "/api/datasets/" + this.getId() + "/logo";
