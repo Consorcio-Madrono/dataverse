@@ -198,7 +198,7 @@ public class MakeDataCountApi extends AbstractApiBean {
      */
     private void applyRateLimit() {
         // Check if rate limiting is enabled
-        long minDelay = JvmSettings.API_MDC_UPDATE_MIN_DELAY_MS.lookupOptional(Long.class).orElse(0l);
+        long minDelay = JvmSettings.API_MDC_UPDATE_MIN_DELAY_MS.lookupOptional(Long.class).orElse(1000l);
         if(minDelay ==0) {
             return;
         }

@@ -359,6 +359,7 @@ public class XmlMetadataTemplate {
             String keyword = null;
             String scheme = null;
             String schemeUri = null;
+            String valueUri = null; // CONSORCIO MADROÑO. Add the valueUri to the Scheme
 
             for (DatasetField subField : keywordFieldValue.getChildDatasetFields()) {
                 switch (subField.getDatasetFieldType().getName()) {
@@ -371,6 +372,9 @@ public class XmlMetadataTemplate {
                 case DatasetFieldConstant.keywordVocabURI:
                     schemeUri = subField.getValue();
                     break;
+                case DatasetFieldConstant.keywordTermURI: // CONSORCIO MADROÑO. Add the valueUri to the Scheme
+                    valueUri = subField.getValue();
+                    break;
                 }
             }
             if (StringUtils.isNotBlank(keyword)) {
@@ -380,6 +384,9 @@ public class XmlMetadataTemplate {
                 }
                 if (StringUtils.isNotBlank(schemeUri)) {
                     attributesMap.put("schemeURI", schemeUri);
+                }
+                if (StringUtils.isNotBlank(valueUri)) { // CONSORCIO MADROÑO. Add the valueUri to the Scheme
+                    attributesMap.put("valueURI", valueUri);
                 }
                 subjectsCreated = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "subjects", subjectsCreated);
                 XmlWriterUtil.writeFullElementWithAttributes(xmlw, "subject", attributesMap, StringEscapeUtils.escapeXml10(keyword));
@@ -580,6 +587,14 @@ public class XmlMetadataTemplate {
     }
 
     private void writeEntityElements(XMLStreamWriter xmlw, String elementName, String type, JsonObject entityObject, String affiliation, String nameIdentifier, String nameIdentifierScheme) throws XMLStreamException {
+        // MADROÑO BEGIN. If a ror exists in the affiliation. Get only the ROR. Department vocabulary feature.
+        if (affiliation != null && affiliation.startsWith("https://ror.org")) {
+            int spaceIndex = affiliation.indexOf(' ');
+            if (spaceIndex != -1) {
+                affiliation = affiliation.substring(0, spaceIndex);
+            }
+        }
+        // MADROÑO END
         xmlw.writeStartElement(elementName);
         Map<String, String> attributeMap = new HashMap<String, String>();
         if (StringUtils.isNotBlank(type)) {
