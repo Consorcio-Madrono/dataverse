@@ -8,34 +8,6 @@ import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.makedatacount.DatasetExternalCitations;
 import edu.harvard.iq.dataverse.makedatacount.DatasetMetrics;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.sql.Timestamp;
-import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Date;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
-import jakarta.persistence.CascadeType;
-import jakarta.persistence.ColumnResult;
-import jakarta.persistence.Entity;
-import jakarta.persistence.Index;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.NamedNativeQuery;
-import jakarta.persistence.NamedQueries;
-import jakarta.persistence.NamedQuery;
-import jakarta.persistence.OneToMany;
-import jakarta.persistence.OneToOne;
-import jakarta.persistence.OrderBy;
-import jakarta.persistence.SqlResultSetMapping;
-import jakarta.persistence.Table;
-import jakarta.persistence.Temporal;
-import jakarta.persistence.TemporalType;
-
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 import edu.harvard.iq.dataverse.storageuse.StorageUse;
 import edu.harvard.iq.dataverse.util.StringUtil;
@@ -45,16 +17,19 @@ import es.consorciomadrono.DatasetMetricsByMonth;
 import es.consorciomadrono.StatisticsByDataset;
 // MADROÑO END
 
+import jakarta.persistence.*;
+
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.sql.Timestamp;
+import java.text.SimpleDateFormat;
+import java.util.*;
 
 /**
  *
  * @author skraffmiller
  */
 @NamedQueries({
-    // Dataset.findById should only be used if you're going to iterate over files (otherwise, lazy loading in DatasetService.find() is better).
-    // If you are going to iterate over files, preferably call the DatasetService.findDeep() method i.s.o. using this query directly.
-    @NamedQuery(name = "Dataset.findById", 
-                query = "SELECT o FROM Dataset o LEFT JOIN FETCH o.files WHERE o.id=:id"),
     @NamedQuery(name = "Dataset.findIdStale",
                query = "SELECT d.id FROM Dataset d WHERE d.indexTime is NULL OR d.indexTime < d.modificationTime"),
     @NamedQuery(name = "Dataset.findIdStalePermission",
@@ -768,9 +743,16 @@ public class Dataset extends DvObjectContainer {
         this.thumbnailFile = thumbnailFile;
     }
 
-    public String getThumbnailUrl() { // MADROÑO. Bug in display dataset thumbnails
-        return !useGenericThumbnail ? SystemConfig.getDataverseSiteUrlStatic() + "/api/datasets/" + this.getId() + "/logo" : null;
-        // return thumbnailFile != null ? SystemConfig.getDataverseSiteUrlStatic() + "/api/datasets/" + this.getId() + "/logo" : null;
+    // TODO MADROÑO DECISION (6.13 merge): upstream now returns the logo URL when
+    // thumbnailFile != null || !isUseGenericThumbnail(), which appears to fix the
+    // thumbnail bug the Madroño workaround addressed. Upstream version kept;
+    // verify custom-logo / generic / no-thumbnail datasets in sandbox rehearsal
+    // before dropping the Madroño version for good.
+    public String getThumbnailUrl() {
+        if (thumbnailFile != null || !isUseGenericThumbnail()) {
+            return SystemConfig.getDataverseSiteUrlStatic() + "/api/datasets/" + this.getId() + "/logo";
+        }
+        return null;
     }
 
     public boolean isUseGenericThumbnail() {
@@ -822,13 +804,17 @@ public class Dataset extends DvObjectContainer {
     public void setHarvestedFrom(HarvestingClient harvestingClientConfig) {
         this.harvestedFrom = harvestingClientConfig;
     }
-    
+
     public boolean isHarvested() {
         return this.harvestedFrom != null;
     }
 
+    public boolean isLinked() {
+        return (datasetLinkingDataverses != null && datasetLinkingDataverses.size() > 0);
+    }
+
     private String harvestIdentifier;
-     
+
     public String getHarvestIdentifier() {
         return harvestIdentifier;
     }
@@ -1009,6 +995,10 @@ public class Dataset extends DvObjectContainer {
 
     public DatasetThumbnail getDatasetThumbnail(int size) {
         return DatasetUtil.getThumbnail(this, size);
+    }
+
+    public DatasetThumbnail getDatasetThumbnail(int size, boolean canViewUnpublished) {
+        return DatasetUtil.getThumbnail(this, null, size, canViewUnpublished);
     }
     
     /** 

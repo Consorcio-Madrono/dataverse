@@ -9,6 +9,7 @@ import edu.harvard.iq.dataverse.engine.command.impl.CreateGuestbookCommand;
 import edu.harvard.iq.dataverse.engine.command.impl.UpdateGuestbookCommand;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.ConstraintViolationUtil;
+import edu.harvard.iq.dataverse.util.ManagedFieldsValidator;
 import edu.harvard.iq.dataverse.util.json.JsonParseException;
 import edu.harvard.iq.dataverse.util.json.JsonPrinter;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
@@ -29,8 +30,13 @@ import java.util.logging.Logger;
 
 import static edu.harvard.iq.dataverse.util.json.JsonPrinter.json;
 import static edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder.jsonObjectBuilder;
+import org.eclipse.microprofile.openapi.annotations.Operation;
+import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
+import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
+import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 
 @Path("guestbooks")
+@Tag(name = "Guestbooks", description = "Guestbook definitions and guestbook response operations.")
 public class Guestbooks extends AbstractApiBean {
 
     private static final Logger logger = Logger.getLogger(Guestbooks.class.getCanonicalName());
@@ -43,10 +49,18 @@ public class Guestbooks extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}")
-    public Response getGuestbook(@Context ContainerRequestContext crc, @PathParam("id") Long id) {
+    @Operation(summary = "Returns a guestbook",
+            description = "Returns the guestbook with the specified numeric id.")
+    public Response getGuestbook(@Context ContainerRequestContext crc,
+            @Parameter(description = "Numeric id of the guestbook to return.", required = true)
+            @PathParam("id") Long id) {
         return response( req -> {
             final Guestbook retrieved = guestbookService.find(id);
             if (retrieved != null) {
+                final Dataverse dataverse = retrieved.getDataverse();
+                if (dataverse.isLocallyFAIR() && !permissionSvc.hasLocallyFAIRAccess(req, dataverse)) {
+                    return notFound(BundleUtil.getStringFromBundle("dataset.manageGuestbooks.message.notFound"));
+                }
                 final JsonObjectBuilder jsonbuilder = json(retrieved);
                 return ok(jsonbuilder);
             } else {
@@ -58,9 +72,17 @@ public class Guestbooks extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{identifier}/list")
-    public Response getGuestbooks(@Context ContainerRequestContext crc, @PathParam("identifier") String identifier, @QueryParam("includeInherited") boolean includeInherited, @QueryParam("includeStats") boolean includeStats) {
+    @Operation(summary = "Lists guestbooks for a dataverse",
+            description = "Returns guestbooks configured for a dataverse, optionally including inherited guestbooks and usage statistics.")
+    public Response getGuestbooks(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataverse alias whose guestbooks are listed.", required = true)
+            @PathParam("identifier") String identifier,
+            @Parameter(description = "Include guestbooks inherited from parent dataverses.")
+            @QueryParam("includeInherited") boolean includeInherited,
+            @Parameter(description = "Include guestbook usage and response counts.")
+            @QueryParam("includeStats") boolean includeStats) {
         return response( req -> {
-            Dataverse dataverse = findDataverseOrDie(identifier);
+            Dataverse dataverse = findDataverseUserCanSeeOrDie(identifier, req);
             final Long dataverseId = dataverse.getId();
             if (!permissionSvc.request(req).on(dataverse).has(Permission.EditDataverse)) {
                 return error(Response.Status.FORBIDDEN, "Not authorized");
@@ -69,7 +91,7 @@ public class Guestbooks extends AbstractApiBean {
                     guestbookService.findEffectiveGuestbooksForGivenDataverse(dataverse):
                     guestbookService.findGuestbooksForGivenDataverse(dataverse);
 
-            JsonArrayBuilder guestbookArray = Json.createArrayBuilder();
+            JsonArrayBuilder guestbookArray = JsonUtil.createArrayBuilder();
             JsonPrinter jsonPrinter = new JsonPrinter();
             for (Guestbook gb : guestbooks) {
                 if (includeStats) {
@@ -85,12 +107,18 @@ public class Guestbooks extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{identifier}")
-    public Response createGuestbook(@Context ContainerRequestContext crc, @PathParam("identifier") String identifier, String jsonBody) {
+    @Operation(summary = "Creates a guestbook",
+            description = "Creates a guestbook in the specified dataverse when the requester can edit that dataverse.")
+    public Response createGuestbook(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataverse alias where the guestbook is created.", required = true)
+            @PathParam("identifier") String identifier,
+            @RequestBody(description = "Guestbook JSON definition to parse and create.")
+            String jsonBody) {
 
         try {
-            Dataverse dataverse = findDataverseOrDie(identifier);
             AuthenticatedUser u = getRequestAuthenticatedUserOrDie(crc);
             DataverseRequest req = createDataverseRequest(u);
+            Dataverse dataverse = findDataverseUserCanSeeOrDie(identifier, req);
             if (!permissionSvc.request(req).on(dataverse).has(Permission.EditDataverse)) {
                     return error(Response.Status.FORBIDDEN, "Not authorized");
             }
@@ -99,6 +127,8 @@ public class Guestbooks extends AbstractApiBean {
             guestbook.setDataverse(dataverse);
             try {
                 JsonObject jsonObj = JsonUtil.getJsonObject(jsonBody);
+                Guestbook incoming = jsonParser().parseGuestbook(jsonObj, new Guestbook());
+                ManagedFieldsValidator.validateManagedFields(incoming, guestbook);
                 jsonParser().parseGuestbook(jsonObj, guestbook);
             } catch (JsonException | JsonParseException ex) {
                 logger.log(Level.WARNING, "Error parsing guestbook JSON", ex);
@@ -120,18 +150,30 @@ public class Guestbooks extends AbstractApiBean {
     @PUT
     @AuthRequired
     @Path("{id}")
-    public Response updateGuestbook(@Context ContainerRequestContext crc, @PathParam("id") Long id, String jsonBody) {
+    @Operation(summary = "Updates a guestbook",
+            description = "Updates a guestbook definition from JSON when the requester may edit the owning dataverse.")
+    public Response updateGuestbook(@Context ContainerRequestContext crc,
+            @Parameter(description = "Numeric id of the guestbook to update.", required = true)
+            @PathParam("id") Long id,
+            @RequestBody(description = "Guestbook JSON definition to parse and apply.")
+            String jsonBody) {
         return response( req -> {
             Guestbook guestbook = guestbookService.find(id);
             if (guestbook != null) {
+                Dataverse dataverse = findDataverseUserCanSeeOrDie(guestbook.getDataverse().getId().toString(), req);
+                if (!permissionSvc.request(req).on(dataverse).has(Permission.EditDataverse)) {
+                    return error(Response.Status.FORBIDDEN, "User " + req.getUser().getIdentifier() + " is not permitted to perform requested action.");
+                }
                 try {
                     JsonObject jsonObj = JsonUtil.getJsonObject(jsonBody);
+                    Guestbook incoming = jsonParser().parseGuestbook(jsonObj, new Guestbook());
+                    ManagedFieldsValidator.validateManagedFields(incoming, guestbook);
                     jsonParser().parseGuestbook(jsonObj, guestbook);
                 } catch (JsonException | JsonParseException ex) {
                     logger.log(Level.WARNING, "Error parsing guestbook JSON", ex);
                     return badRequest("Error parsing guestbook JSON");
                 }
-                Guestbook newGuestbook = execCommand(new UpdateGuestbookCommand(guestbook, req, guestbook.getDataverse()));
+                Guestbook newGuestbook = execCommand(new UpdateGuestbookCommand(guestbook, req, dataverse));
                 return ok(json(newGuestbook));
             } else {
                 return notFound(BundleUtil.getStringFromBundle("dataset.manageGuestbooks.message.notFound"));
@@ -142,20 +184,31 @@ public class Guestbooks extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("/{id}/responses")
-    public Response getResponses(@Context ContainerRequestContext crc, @PathParam("id") Long id,
-                                 @QueryParam("limit") Integer limit, @QueryParam("offset") Integer offset) {
+    @Operation(summary = "Lists guestbook responses",
+            description = "Returns guestbook metadata and response records, with pagination links when a limit is supplied.")
+    public Response getResponses(@Context ContainerRequestContext crc,
+                                 @Parameter(description = "Numeric id of the guestbook whose responses are listed.", required = true)
+                                 @PathParam("id") Long id,
+                                 @Parameter(description = "Maximum number of response records to return.")
+                                 @QueryParam("limit") Integer limit,
+                                 @Parameter(description = "Response record offset.")
+                                 @QueryParam("offset") Integer offset) {
 
         return response( req -> {
             Guestbook guestbook = guestbookService.find(id);
             if (guestbook == null) {
-                return notFound("Guestbook " + id + " not found.");
+                return notFound(BundleUtil.getStringFromBundle("dataset.manageGuestbooks.message.notFound"));
             }
             Dataverse dataverse = guestbook.getDataverse();
+            if(dataverse.isLocallyFAIR() && !permissionSvc.hasLocallyFAIRAccess(req, dataverse)) {
+                // If you can't see the collection, we don't acknowledge the guestbook exists.
+                return notFound(BundleUtil.getStringFromBundle("dataset.manageGuestbooks.message.notFound"));
+            }
             if (!permissionSvc.request(req).on(dataverse).has(Permission.EditDataverse)) {
                 return error(Response.Status.FORBIDDEN, "Not authorized");
             }
-            Long totalUsageCount = guestbookService.findCountUsages(guestbook.getId(), dataverse.getId());
-            Long totalResponseCount = guestbookResponseService.findCountByGuestbookId(guestbook.getId(), dataverse.getId());
+            Long totalUsageCount = guestbookService.findCountUsages(guestbook.getId(), null);
+            Long totalResponseCount = guestbookResponseService.findCountByGuestbookId(guestbook.getId(), null);
             guestbook.setUsageCount(totalUsageCount);
             guestbook.setResponseCount(totalResponseCount);
 
@@ -164,7 +217,7 @@ public class Guestbooks extends AbstractApiBean {
             JsonObjectBuilder guestbookResponseObject = jsonObjectBuilder();
             guestbookResponseObject.add("guestbook", JsonPrinter.json(guestbook));
 
-            JsonArrayBuilder responseObjects = Json.createArrayBuilder();
+            JsonArrayBuilder responseObjects = JsonUtil.createArrayBuilder();
             for (GuestbookResponse gr : responses) {
                 responseObjects.add(JsonPrinter.json(gr));
             }
@@ -194,7 +247,15 @@ public class Guestbooks extends AbstractApiBean {
     @PUT
     @AuthRequired
     @Path("{identifier}/{id}/enabled")
-    public Response enableGuestbook(@Context ContainerRequestContext crc, @PathParam("identifier") String identifier, @PathParam("id") String id, String body) {
+    @Operation(summary = "Sets guestbook enabled state",
+            description = "Updates whether a guestbook in the specified dataverse is enabled.")
+    public Response enableGuestbook(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataverse alias containing the guestbook.", required = true)
+            @PathParam("identifier") String identifier,
+            @Parameter(description = "Numeric id of the guestbook to update.", required = true)
+            @PathParam("id") String id,
+            @RequestBody(description = "Boolean text indicating whether the guestbook is enabled.")
+            String body) {
         body = body.trim();
         if (!Util.isBoolean(body)) {
             return badRequest("Illegal value '" + body + "'. Use 'true' or 'false'");
@@ -207,7 +268,7 @@ public class Guestbooks extends AbstractApiBean {
         }
         boolean enabled = Util.isTrue(body);
         return response( req -> {
-            Dataverse dataverse = findDataverseOrDie(identifier);
+            Dataverse dataverse = findDataverseUserCanSeeOrDie(identifier, req);
             if (!permissionSvc.request(req).on(dataverse).has(Permission.EditDataverse)) {
                 return error(Response.Status.FORBIDDEN, "Not authorized");
             }
