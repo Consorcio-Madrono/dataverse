@@ -4,10 +4,9 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import jakarta.ejb.EJB;
-import jakarta.json.Json;
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import jakarta.json.JsonArray;
 import jakarta.json.JsonObject;
-import jakarta.json.JsonReader;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.QueryParam;
@@ -19,7 +18,6 @@ import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 
-import java.io.StringReader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -69,12 +67,12 @@ public class FujiApi extends AbstractApiBean {
         String fujiUrl = settingsService.getValueForKey(SettingsServiceBean.Key.FujiServiceUrl);
         
         if (fujiUrl == null || fujiUrl.isEmpty()) {
-            return ok(Json.createObjectBuilder()
+            return ok(JsonUtil.createObjectBuilder()
                     .add("configured", false)
                     .add("message", "FUJI service URL not configured"));
         }
         
-        return ok(Json.createObjectBuilder()
+        return ok(JsonUtil.createObjectBuilder()
                 .add("configured", true)
                 .add("serviceUrl", fujiUrl));
     }
@@ -106,7 +104,7 @@ public class FujiApi extends AbstractApiBean {
         String fujiUrl = settingsService.getValueForKey(SettingsServiceBean.Key.FujiServiceUrl);
         if (fujiUrl == null || fujiUrl.isEmpty()) {
             return Response.status(Response.Status.SERVICE_UNAVAILABLE)
-                    .entity(Json.createObjectBuilder()
+                    .entity(JsonUtil.createObjectBuilder()
                             .add("status", "ERROR")
                             .add("message", "FUJI service not configured")
                             .build())
@@ -128,7 +126,7 @@ public class FujiApi extends AbstractApiBean {
         }
         
         try {
-            JsonObject requestBody = Json.createObjectBuilder()
+            JsonObject requestBody = JsonUtil.createObjectBuilder()
                     .add("object_identifier", normalizedPid)
                     .add("test_debug", false)
                     .add("use_datacite", true)
@@ -160,16 +158,14 @@ public class FujiApi extends AbstractApiBean {
             String responseBody = response.body();
             
             if (statusCode >= 200 && statusCode < 300) {
-                try (JsonReader reader = Json.createReader(new StringReader(responseBody))) {
-                    JsonObject fujiResponse = reader.readObject();
-                    if (isCacheableEvaluation(fujiResponse)) {
-                        EVALUATION_CACHE.put(cacheKey, fujiResponse);
-                    }
-                    return buildEvaluationResponse(fujiResponse, false);
+                JsonObject fujiResponse = JsonUtil.getJsonObject(responseBody);
+                if (isCacheableEvaluation(fujiResponse)) {
+                    EVALUATION_CACHE.put(cacheKey, fujiResponse);
                 }
+                return buildEvaluationResponse(fujiResponse, false);
             } else if (statusCode == 401) {
                 return Response.status(Response.Status.BAD_GATEWAY)
-                        .entity(Json.createObjectBuilder()
+                        .entity(JsonUtil.createObjectBuilder()
                                 .add("status", "ERROR")
                                 .add("message", "FUJI authentication failed")
                                 .add("fujiStatus", statusCode)
@@ -177,7 +173,7 @@ public class FujiApi extends AbstractApiBean {
                         .build();
             } else {
                 return Response.status(Response.Status.BAD_GATEWAY)
-                        .entity(Json.createObjectBuilder()
+                        .entity(JsonUtil.createObjectBuilder()
                                 .add("status", "ERROR")
                                 .add("message", "FUJI service returned an error")
                                 .add("fujiStatus", statusCode)
@@ -188,7 +184,7 @@ public class FujiApi extends AbstractApiBean {
             
         } catch (java.net.ConnectException e) {
             return Response.status(Response.Status.SERVICE_UNAVAILABLE)
-                    .entity(Json.createObjectBuilder()
+                    .entity(JsonUtil.createObjectBuilder()
                             .add("status", "ERROR")
                             .add("message", "Cannot connect to FUJI service")
                             .add("details", e.getMessage())
@@ -196,7 +192,7 @@ public class FujiApi extends AbstractApiBean {
                     .build();
         } catch (java.net.http.HttpTimeoutException e) {
             return Response.status(Response.Status.GATEWAY_TIMEOUT)
-                    .entity(Json.createObjectBuilder()
+                    .entity(JsonUtil.createObjectBuilder()
                             .add("status", "ERROR")
                             .add("message", "FUJI service timeout")
                             .add("details", e.getMessage())
@@ -204,7 +200,7 @@ public class FujiApi extends AbstractApiBean {
                     .build();
         } catch (Exception e) {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
-                    .entity(Json.createObjectBuilder()
+                    .entity(JsonUtil.createObjectBuilder()
                             .add("status", "ERROR")
                             .add("message", "Error communicating with FUJI service")
                             .add("details", e.getMessage())

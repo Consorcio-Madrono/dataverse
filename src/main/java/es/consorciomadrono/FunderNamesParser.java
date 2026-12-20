@@ -1,5 +1,6 @@
 package es.consorciomadrono;
 import javax.xml.parsers.DocumentBuilderFactory;
+import edu.harvard.iq.dataverse.util.xml.XmlUtil;
 import javax.xml.parsers.DocumentBuilder;
 import java.io.BufferedWriter;
 import java.io.File;
@@ -64,7 +65,7 @@ public class FunderNamesParser {
             //creating a constructor of file class and parsing an XML file
             File file = new File(FUNDERS_REGISTRY_PATH);
             //an instance of factory that gives a document builder
-            DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+            DocumentBuilderFactory dbf = XmlUtil.getSecureDocumentBuilderFactory();
             //an instance of builder to parse the specified xml file
             DocumentBuilder db = dbf.newDocumentBuilder();
             Document doc = db.parse(file);
