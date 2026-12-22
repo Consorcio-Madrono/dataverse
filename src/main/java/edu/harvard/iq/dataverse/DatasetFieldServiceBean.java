@@ -411,7 +411,14 @@ public class DatasetFieldServiceBean implements java.io.Serializable {
 
             try {
                 for (String key : jo.keySet()) {
-                    String indexIn = filtering.getJsonObject(key).getString("indexIn", null);
+                    JsonObject keyFiltering = filtering == null ? null : filtering.getJsonObject(key);
+                    if (keyFiltering == null) {
+                        // Cached value has a key the current CVoc filtering does not
+                        // define (e.g. ROR termName under a department entry); skip
+                        // that key instead of discarding all indexable strings.
+                        continue;
+                    }
+                    String indexIn = keyFiltering.getString("indexIn", null);
                     // Either we are in mapping mode so indexingField (solr field) equals indexIn (cvoc config)
                     // Or we are in default mode indexingField is termUriField, indexIn is not defined then only termName and personName keys are used
                     if (indexingField.equals(indexIn) ||
