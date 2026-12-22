@@ -426,7 +426,7 @@ function updatePersonOrOrgInputs() {
         var orcidBaseUrl = $(personOrgInput).attr('data-cvoc-service-url') || "https://orcid.org/";
         var departmentSearchUrl = $(personOrgInput).attr('data-cvoc-service-url') || "https://eciencia.consorciomadrono.es/department/";
         var orcidSearchUrl = (orcidBaseUrl.includes("sandbox.orcid.org") ? "https://pub.sandbox.orcid.org/" : "https://pub.orcid.org/") + "v3.0/expanded-search";
-        var rorSearchUrl = "https://api.ror.org/organizations";
+        var rorSearchUrl = "https://api.ror.org/v2/organizations";
 	var protocol = $(personOrgInput).data('cvoc-protocol');
         var managedField = $(personOrgInput).attr('data-cvoc-managed-field') || '';
         var inputId = $(personOrgInput).attr('id') || '';
@@ -659,7 +659,7 @@ function updatePersonOrOrgInputs() {
         }
 
         function populateExistingOrganization(id, selectElement, baseUrl) {
-            var rorRetrievalUrl = (rorBaseUrl.startsWith("https://sandbox.ror.org") ? "https://api.sandbox.ror.org/organizations/" : "https://api.ror.org/organizations/") + id;
+            var rorRetrievalUrl = (rorBaseUrl.startsWith("https://sandbox.ror.org") ? "https://api.sandbox.ror.org/v2/organizations/" : "https://api.ror.org/v2/organizations/") + id;
 
             $.ajax({
                 type: "GET",
@@ -791,7 +791,7 @@ function updatePersonOrOrgInputs() {
                 var deptRetrievalUrl = "https://eciencia.consorciomadrono.es/department/id/deptMadrono:" + cleanDeptId;
 
                 if (rorIdPart) {
-                    var rorRetrievalUrl = "https://api.ror.org/organizations/" + rorIdPart;
+                    var rorRetrievalUrl = "https://api.ror.org/v2/organizations/" + rorIdPart;
                     $.when(
                         $.ajax({ url: rorRetrievalUrl, dataType: 'json', headers: { 'Accept': 'application/json' } }),
                         $.ajax({ url: deptRetrievalUrl, dataType: 'json', headers: deptHeaders})
@@ -837,7 +837,7 @@ function updatePersonOrOrgInputs() {
                     ? trimmedVal.split("ror.org/")[1].split(" ")[0] 
                     : trimmedVal;
                 
-                var rorRetrievalUrl = "https://api.ror.org/organizations/" + rorIdExtract;
+                var rorRetrievalUrl = "https://api.ror.org/v2/organizations/" + rorIdExtract;
                 
                 $.ajax({
                     type: "GET",
@@ -883,7 +883,7 @@ function setupSelect2(type, $select2, personOrgInput, managedFields, orcidSearch
     if (type === 'person') {
         config = getPersonSelect2Config(personOrgInput, orcidSearchUrl, orcidBaseUrl);
     } else if (type === 'department') {
-	config = getDepartmentOrRorSelect2Config(personOrgInput, "https://eciencia.consorciomadrono.es/department/", "https://api.ror.org/organizations");
+	config = getDepartmentOrRorSelect2Config(personOrgInput, "https://eciencia.consorciomadrono.es/department/", "https://api.ror.org/v2/organizations");
         //config = getDepartmentSelect2Config(personOrgInput, departmentSearchUrl);
     } else {
         config = getOrgSelect2Config(personOrgInput, rorSearchUrl);
@@ -1271,7 +1271,7 @@ function getRorDisplayName(org) {
 }
 
 function expandOrganization(element, id, rorBaseUrl, managedFields) {
-    var rorRetrievalUrl = (rorBaseUrl.startsWith("https://sandbox.ror.org") ? "https://api.sandbox.ror.org/organizations/" : "https://api.ror.org/organizations/") + id;
+    var rorRetrievalUrl = (rorBaseUrl.startsWith("https://sandbox.ror.org") ? "https://api.sandbox.ror.org/v2/organizations/" : "https://api.ror.org/v2/organizations/") + id;
     $.ajax({
         type: "GET",
         url: rorRetrievalUrl,
@@ -1624,7 +1624,7 @@ function expandDepartment(element, rawValue) {
             ? trimmedVal.split("ror.org/")[1].split(" ")[0]
             : trimmedVal;
 
-        var rorRetrievalUrl = "https://api.ror.org/organizations/" + rorIdExtract;
+        var rorRetrievalUrl = "https://api.ror.org/v2/organizations/" + rorIdExtract;
 
         $.ajax({
             type: "GET",

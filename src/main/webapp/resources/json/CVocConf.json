@@ -1,11 +1,12 @@
+DELETE THIS LINE AND CHANGE API TOKEN IN LINE 9
 [
   {
     "field-name": "keyword",
     "term-uri-field": "keywordTermURI",
     "cvoc-url": "https://eciencia.consorciomadrono.es/thesaurus/",
-    "js-url": "https://edatossandbox.consorciomadrono.es/resources/js/thesaurus.js",
+    "js-url": "https://edatos.consorciomadrono.es/resources/js/thesaurus.js",
     "headers": {
-        "Authorization": "apikey token=____TOKEN_____"
+        "Authorization": "apikey token=fd7edd3a9e31fca56379886570355b1bd09aa5693b4cdf2b7cdae3f68ef39d2e"
     },
     "protocol": "thesaurus",
     "retrieval-uri": "https://eciencia.consorciomadrono.es/thesaurus/",
@@ -51,11 +52,11 @@
     "field-name": "authorAffiliation",
     "term-uri-field": "authorAffiliation",
     "js-url": [
-      "https://edatossandbox.consorciomadrono.es/resources/js/person-or-org.js",
-      "https://edatossandbox.consorciomadrono.es/resources/js/cvocutils.js"
+      "https://edatos.consorciomadrono.es/resources/js/person-or-org.js",
+      "https://edatos.consorciomadrono.es/resources/js/cvocutils.js"
     ],
     "headers": {
-	"Authorization": "apikey token=____TOKEN_____"
+	"Authorization": "apikey token=fd7edd3a9e31fca56379886570355b1bd09aa5693b4cdf2b7cdae3f68ef39d2e"
     },
     "protocol": "department",
     "retrieval-uri": "https://eciencia.consorciomadrono.es/department/",
@@ -68,7 +69,27 @@
       "departmentId": "authorAffiliation"
     },
     "languages": "en,es",
-    "vocabs": {},
+    "vocabs": {
+      "ror": {
+      "uriSpace": "https://ror.org/",
+      "retrieval-uri": "https://api.ror.org/v2/organizations/{0}",
+      "prefix": "https://ror.org/",
+      "retrieval-filtering": {
+        "@context": {
+          "termName": "https://schema.org/name",
+          "scheme": "http://www.w3.org/2004/02/skos/core#inScheme",
+          "lang": "@language",
+          "content": "@value"
+        },
+        "scheme": { "pattern": "http://www.grid.ac/ontology/" },
+        "termName": {
+          "pattern": "{0}",
+        "  params": ["/names/types=ror_display/value"]
+        },
+        "@type": { "pattern": "https://schema.org/Organization" }
+      }
+      }
+    },
     "retrieval-filtering": {
       "@context": {
         "termName": "https://schema.org/name",
@@ -95,8 +116,8 @@
     "term-uri-field": "authorIdentifier",
     "cvoc-url": "https://orcid.org/",
     "js-url": [
-      "https://edatossandbox.consorciomadrono.es/resources/js/person-or-org.js",
-      "https://edatossandbox.consorciomadrono.es/resources/js/cvocutils.js"
+      "https://edatos.consorciomadrono.es/resources/js/person-or-org.js",
+      "https://edatos.consorciomadrono.es/resources/js/cvocutils.js"
     ],
     "protocol": "orcid-or-ror",
     "retrieval-uri": "https://pub.orcid.org/v3.0/{0}/person",
@@ -124,13 +145,9 @@
           },
           "termName": {
             "pattern": "{0}",
-            "params": [
-              "/names/types=ror_display/value"
-            ]
+            "params": ["/names/types=ror_display/value"]
           },
-          "@type": {
-            "pattern": "https://schema.org/Organization"
-          }
+          "@type": { "pattern": "https://schema.org/Organization" }
         }
       },
       "orcid": {
@@ -194,8 +211,8 @@
     "field-name": "contributor",
     "term-uri-field": "contributorName",
     "js-url": [
-      "https://edatossandbox.consorciomadrono.es/resources/js/person-or-org.js",
-      "https://edatossandbox.consorciomadrono.es/resources/js/cvocutils.js"
+      "https://edatos.consorciomadrono.es/resources/js/person-or-org.js",
+      "https://edatos.consorciomadrono.es/resources/js/cvocutils.js"
     ],
     "protocol": "orcid-or-ror",
     "retrieval-uri": "https://api.ror.org/v2/organizations/{0}",
