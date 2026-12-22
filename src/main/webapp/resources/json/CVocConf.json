@@ -1,4 +1,4 @@
-DELETE THIS LINE AND CHANGE API TOKEN IN LINE 9
+DELETE THIS LINE AND CHANGE API TOKEN IN LINE 9 and 59
 [
   {
     "field-name": "keyword",
@@ -6,7 +6,7 @@ DELETE THIS LINE AND CHANGE API TOKEN IN LINE 9
     "cvoc-url": "https://eciencia.consorciomadrono.es/thesaurus/",
     "js-url": "https://edatos.consorciomadrono.es/resources/js/thesaurus.js",
     "headers": {
-        "Authorization": "apikey token=fd7edd3a9e31fca56379886570355b1bd09aa5693b4cdf2b7cdae3f68ef39d2e"
+        "Authorization": "apikey token=AAAAAA"
     },
     "protocol": "thesaurus",
     "retrieval-uri": "https://eciencia.consorciomadrono.es/thesaurus/",
@@ -56,7 +56,7 @@ DELETE THIS LINE AND CHANGE API TOKEN IN LINE 9
       "https://edatos.consorciomadrono.es/resources/js/cvocutils.js"
     ],
     "headers": {
-	"Authorization": "apikey token=fd7edd3a9e31fca56379886570355b1bd09aa5693b4cdf2b7cdae3f68ef39d2e"
+	"Authorization": "apikey token=AAAAAA"
     },
     "protocol": "department",
     "retrieval-uri": "https://eciencia.consorciomadrono.es/department/",
