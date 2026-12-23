@@ -11,6 +11,9 @@ import edu.harvard.iq.dataverse.GlobalId;
 import edu.harvard.iq.dataverse.api.dto.AlternativePersistentIdentifierDTO;
 import edu.harvard.iq.dataverse.api.dto.DatasetDTO;
 import edu.harvard.iq.dataverse.api.dto.DatasetVersionDTO;
+import edu.harvard.iq.dataverse.api.dto.FieldDTO;
+import edu.harvard.iq.dataverse.api.dto.MetadataBlockDTO;
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import edu.harvard.iq.dataverse.export.openaire.OpenAireExportUtil;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
 import edu.harvard.iq.dataverse.pidproviders.handle.HandlePidProvider;
@@ -22,6 +25,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.logging.Logger;
 import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamException;
@@ -32,6 +38,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -1284,6 +1292,119 @@ public class OpenAireExportUtilTest {
         // Verify the fallback handled the inner text content gracefully
         assertTrue(actualXml.contains(">https://ror.org/03vek6s52</affiliation>"),
                 "XML element text should fall back to the raw ROR URL safely when lookup is missing.");
+    }
+
+    /**
+     * MADROÑO: several citation languages export the first one as ISO 639-1;
+     * a single Spanish language exports "es"; no language exports nothing.
+     */
+    @Test
+    public void testGetLanguageMultipleLanguagesExportsFirst() throws XMLStreamException {
+        DatasetVersionDTO dto = dtoWithLanguages(List.of("Spanish, Castilian", "English"));
+
+        assertEquals("es", OpenAireExportUtil.getLanguage(xmlWriter, dto));
+    }
+
+    @Test
+    public void testGetLanguageSingleSpanish() throws XMLStreamException {
+        DatasetVersionDTO dto = dtoWithLanguages(List.of("Spanish, Castilian"));
+
+        assertEquals("es", OpenAireExportUtil.getLanguage(xmlWriter, dto));
+    }
+
+    @Test
+    public void testGetLanguageNone() throws XMLStreamException {
+        DatasetVersionDTO dto = new DatasetVersionDTO();
+        dto.setMetadataBlocks(new HashMap<>());
+
+        assertNull(OpenAireExportUtil.getLanguage(xmlWriter, dto));
+    }
+
+    private DatasetVersionDTO dtoWithLanguages(List<String> languages) {
+        FieldDTO languageField = new FieldDTO();
+        languageField.setTypeName("language");
+        languageField.setMultipleVocab(languages);
+        MetadataBlockDTO citation = new MetadataBlockDTO();
+        citation.setFields(List.of(languageField));
+        DatasetVersionDTO dto = new DatasetVersionDTO();
+        dto.setMetadataBlocks(Map.of("citation", citation));
+        return dto;
+    }
+
+    /**
+     * MADROÑO: creator and contributor affiliations stored as
+     * "https://ror.org/&lt;id&gt; deptMadrono:&lt;deptId&gt;" export the
+     * institution name with ROR attributes, never the department.
+     */
+    @Test
+    public void testCreatorAffiliationRorWithDepartment() throws XMLStreamException {
+        FieldDTO authorName = new FieldDTO();
+        authorName.setTypeName("authorName");
+        authorName.setSinglePrimitive("Doe, Jane");
+        FieldDTO authorAffiliation = new FieldDTO();
+        authorAffiliation.setTypeName("authorAffiliation");
+        authorAffiliation.setSinglePrimitive("https://ror.org/03ths8210 deptMadrono:uc3m0002");
+        FieldDTO author = new FieldDTO();
+        author.setTypeName("author");
+        author.setMultipleCompound(authorName, authorAffiliation);
+        MetadataBlockDTO citation = new MetadataBlockDTO();
+        citation.setFields(List.of(author));
+        DatasetVersionDTO dto = new DatasetVersionDTO();
+        dto.setMetadataBlocks(Map.of("citation", citation));
+
+        try (MockedStatic<jakarta.enterprise.inject.spi.CDI> cdiMock = mockCdiVocabularyLookup()) {
+            OpenAireExportUtil.writeCreatorsElement(xmlWriter, dto, null);
+            xmlWriter.flush();
+        }
+
+        String xml = stringWriter.toString();
+        assertTrue(xml.contains("affiliationIdentifier=\"https://ror.org/03ths8210\""), xml);
+        assertTrue(xml.contains(">Universidad Carlos III de Madrid</affiliation>"), xml);
+        assertFalse(xml.contains("deptMadrono"), xml);
+        assertFalse(xml.contains("uc3m0002"), xml);
+    }
+
+    @Test
+    public void testContributorAffiliationRorWithDepartment() throws XMLStreamException {
+        try (MockedStatic<jakarta.enterprise.inject.spi.CDI> cdiMock = mockCdiVocabularyLookup()) {
+            OpenAireExportUtil.writeContributorElement(xmlWriter, "Producer", "Doe, Jane",
+                    "https://ror.org/03ths8210 deptMadrono:uc3m0002", null);
+            xmlWriter.flush();
+        }
+
+        String xml = stringWriter.toString();
+        assertTrue(xml.contains("affiliationIdentifier=\"https://ror.org/03ths8210\""), xml);
+        assertTrue(xml.contains(">Universidad Carlos III de Madrid</affiliation>"), xml);
+        assertFalse(xml.contains("deptMadrono"), xml);
+        assertFalse(xml.contains("uc3m0002"), xml);
+    }
+
+    @Test
+    public void testContributorAffiliationPlainUnchanged() throws XMLStreamException {
+        OpenAireExportUtil.writeContributorElement(xmlWriter, "Producer", "Doe, Jane",
+                "Some Institute of Technology", null);
+        xmlWriter.flush();
+
+        assertTrue(stringWriter.toString().contains("<affiliation>Some Institute of Technology</affiliation>"),
+                stringWriter.toString());
+    }
+
+    private MockedStatic<jakarta.enterprise.inject.spi.CDI> mockCdiVocabularyLookup() {
+        edu.harvard.iq.dataverse.DatasetFieldServiceBean mockService =
+                Mockito.mock(edu.harvard.iq.dataverse.DatasetFieldServiceBean.class);
+        Mockito.when(mockService.getExternalVocabularyValue("https://ror.org/03ths8210"))
+                .thenReturn(JsonUtil.createObjectBuilder()
+                        .add("termName", "Universidad Carlos III de Madrid").build());
+        jakarta.enterprise.inject.spi.CDI<Object> mockCdi = Mockito.mock(jakarta.enterprise.inject.spi.CDI.class);
+        jakarta.enterprise.inject.Instance<Object> mockInstance = Mockito.mock(jakarta.enterprise.inject.Instance.class);
+        Mockito.when(mockCdi.select(Mockito.any(Class.class))).thenReturn(mockInstance);
+        Mockito.when(mockCdi.select(Mockito.any(Class.class), Mockito.any(java.lang.annotation.Annotation[].class)))
+                .thenReturn(mockInstance);
+        Mockito.when(mockInstance.get()).thenReturn(mockService);
+        MockedStatic<jakarta.enterprise.inject.spi.CDI> cdiMock =
+                Mockito.mockStatic(jakarta.enterprise.inject.spi.CDI.class);
+        cdiMock.when(jakarta.enterprise.inject.spi.CDI::current).thenReturn(mockCdi);
+        return cdiMock;
     }
 
     // private static final Jsonb jsonb = JsonbBuilder.create();

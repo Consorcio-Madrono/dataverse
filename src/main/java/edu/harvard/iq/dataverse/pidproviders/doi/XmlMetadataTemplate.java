@@ -37,6 +37,7 @@ import edu.harvard.iq.dataverse.dataset.DatasetUtil;
 import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.pidproviders.AbstractPidProvider;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
+import edu.harvard.iq.dataverse.pidproviders.doi.datacite.DOIDataCiteRegisterService;
 import edu.harvard.iq.dataverse.pidproviders.handle.HandlePidProvider;
 import edu.harvard.iq.dataverse.pidproviders.perma.PermaLinkPidProvider;
 import edu.harvard.iq.dataverse.util.AffiliationResolverUtil;
@@ -584,14 +585,9 @@ public class XmlMetadataTemplate {
     }
 
     private void writeEntityElements(XMLStreamWriter xmlw, String elementName, String type, JsonObject entityObject, String affiliation, String nameIdentifier, String nameIdentifierScheme) throws XMLStreamException {
-        // MADROÑO BEGIN. If a ror exists in the affiliation. Get only the ROR. Department vocabulary feature.
-        if (affiliation != null && affiliation.startsWith("https://ror.org")) {
-            int spaceIndex = affiliation.indexOf(' ');
-            if (spaceIndex != -1) {
-                affiliation = affiliation.substring(0, spaceIndex);
-            }
-        }
-        // MADROÑO END
+        // MADROÑO: a "https://ror.org/<id> deptMadrono:<deptId>" affiliation
+        // is truncated to the ROR inside AffiliationResolverUtil, so the
+        // department is never sent to DataCite.
         xmlw.writeStartElement(elementName);
         Map<String, String> attributeMap = new HashMap<String, String>();
         if (StringUtils.isNotBlank(type)) {
@@ -843,8 +839,14 @@ public class XmlMetadataTemplate {
 
     // 9, Language (MA), language
     private void writeLanguage(XMLStreamWriter xmlw, DvObject dvObject) throws XMLStreamException {
-        // Spec indicates one 'primary' language. Sending a language iff there is only
-        // one citation mdb language entry (Could send first entry if there are several and/or default to the machine's default lang, or use the dataset's metadatalang?)
+        // MADROÑO BEGIN. Spec indicates one 'primary' language. Upstream
+        // 6.13 sends it only when there is exactly one citation language
+        // entry, as its ISO 639-3 identifier (e.g. "spa"), so multi-language
+        // datasets export no language at all. Restore the previous Madroño
+        // behaviour instead: send the first citation language, converted to
+        // ISO 639-1 (e.g. "es"), even when several languages are present.
+        // Languages with no ISO 639-1 code (e.g. Asturian, "Not applicable")
+        // are skipped rather than written as an empty or "null" element.
         if (dvObject.isInstanceofDataFile()) {
             dvObject = dvObject.getOwner();
         }
@@ -858,19 +860,19 @@ public class XmlMetadataTemplate {
         }
         Optional<DatasetField> dsf = dv.getDatasetFields().stream().filter(f -> f.getDatasetFieldType().getName().equals(DatasetFieldConstant.language)).findFirst();
         if (dsf.isPresent()) {
-            String languageIdentifier = null;
             List<ControlledVocabularyValue> controlledVocabularyValues = dsf.get().getControlledVocabularyValues();
-            if (controlledVocabularyValues != null && controlledVocabularyValues.size() == 1) {
+            if (controlledVocabularyValues != null && !controlledVocabularyValues.isEmpty()) {
                 ControlledVocabularyValue cvv = controlledVocabularyValues.get(0);
-                languageIdentifier = cvv.getIdentifier();
-            }
-            // 'Not applicable' has no identifier - we want to skip it.
-            if (StringUtils.isNotBlank(languageIdentifier)) {
-                XmlWriterUtil.writeFullElement(xmlw, "language", StringEscapeUtils.escapeXml10(languageIdentifier));
+                String languageCode = DOIDataCiteRegisterService.getIso6391LanguageCode(cvv.getIdentifier());
+                if (languageCode == null) {
+                    languageCode = DOIDataCiteRegisterService.getIso6391LanguageCode(cvv.getStrValue());
+                }
+                if (StringUtils.isNotBlank(languageCode)) {
+                    XmlWriterUtil.writeFullElement(xmlw, "language", StringEscapeUtils.escapeXml10(languageCode));
+                }
             }
         }
-        return;
-
+        // MADROÑO END
     }
 
     // 10, ResourceType (with mandatory general type

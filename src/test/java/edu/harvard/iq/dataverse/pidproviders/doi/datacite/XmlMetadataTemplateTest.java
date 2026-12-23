@@ -45,6 +45,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.xml.sax.SAXException;
@@ -136,6 +137,126 @@ public class XmlMetadataTemplateTest {
                 "Every <date> must have a dateType: " + xml);
         assertTrue(xml.contains("<date dateType=\"Issued\">2026-01-01</date>"), xml);
         assertFalse(xml.contains("dateType=\"Available\""), xml);
+    }
+
+    /**
+     * MADROÑO: with several citation languages, the first one is sent to
+     * DataCite as ISO 639-1 (upstream 6.13 sent none in this case).
+     */
+    @Test
+    public void testLanguageMultipleLanguagesExportsFirst() {
+        Dataset dataset = datasetWithLanguages(
+                new String[][]{{"Spanish, Castilian", "spa"}, {"English", "eng"}});
+
+        String xml = new XmlMetadataTemplate(new DoiMetadata()).generateXML(dataset);
+
+        assertEquals("es", XmlPath.from(xml).getString("resource.language"));
+    }
+
+    @Test
+    public void testLanguageSingleSpanishExportsEs() {
+        Dataset dataset = datasetWithLanguages(new String[][]{{"Spanish, Castilian", "spa"}});
+
+        String xml = new XmlMetadataTemplate(new DoiMetadata()).generateXML(dataset);
+
+        assertEquals("es", XmlPath.from(xml).getString("resource.language"));
+    }
+
+    @Test
+    public void testLanguageNoneExportsNoElement() {
+        Dataset dataset = datasetWithLanguages(new String[][]{});
+
+        String xml = new XmlMetadataTemplate(new DoiMetadata()).generateXML(dataset);
+
+        assertFalse(xml.contains("<language>"), xml);
+    }
+
+    @Test
+    public void testLanguageNotApplicableExportsNoElement() {
+        Dataset dataset = datasetWithLanguages(new String[][]{{"Not applicable", null}});
+
+        String xml = new XmlMetadataTemplate(new DoiMetadata()).generateXML(dataset);
+
+        assertFalse(xml.contains("<language>"), xml);
+        assertFalse(xml.contains("null"), xml);
+    }
+
+    private Dataset datasetWithLanguages(String[][] languages) {
+        Dataset dataset = resourceTypeTestDataset(DatasetType.DATASET_TYPE_DATASET);
+        DatasetVersion version = dataset.getLatestVersionForCopy();
+        DatasetFieldType languageType = new DatasetFieldType(DatasetFieldConstant.language, FieldType.TEXT, true);
+        DatasetField languageField = new DatasetField();
+        languageField.setDatasetVersion(version);
+        languageField.setDatasetFieldType(languageType);
+        List<ControlledVocabularyValue> values = new ArrayList<>();
+        for (String[] language : languages) {
+            ControlledVocabularyValue cvv = new ControlledVocabularyValue();
+            cvv.setDatasetFieldType(languageType);
+            cvv.setStrValue(language[0]);
+            cvv.setIdentifier(language[1]);
+            values.add(cvv);
+        }
+        languageField.setControlledVocabularyValues(values);
+        version.getDatasetFields().add(languageField);
+        return dataset;
+    }
+
+    /**
+     * MADROÑO: a "https://ror.org/&lt;id&gt; deptMadrono:&lt;deptId&gt;"
+     * author affiliation exports the institution name with ROR attributes,
+     * never the department. Plain affiliations are unchanged.
+     */
+    @Test
+    public void testCreatorAffiliationRorWithDepartment() {
+        DatasetAuthor author = new DatasetAuthor();
+        DatasetField nameField = new DatasetField();
+        nameField.setDatasetFieldType(new DatasetFieldType(DatasetFieldConstant.authorName, FieldType.TEXT, false));
+        nameField.setSingleValue("Doe, Jane");
+        author.setName(nameField);
+        DatasetField affiliationField = new DatasetField();
+        affiliationField.setDatasetFieldType(
+                new DatasetFieldType(DatasetFieldConstant.authorAffiliation, FieldType.TEXT, false));
+        affiliationField.setSingleValue("https://ror.org/03ths8210 deptMadrono:uc3m0002");
+        author.setAffiliation(affiliationField);
+
+        DatasetAuthor plainAuthor = new DatasetAuthor();
+        DatasetField plainNameField = new DatasetField();
+        plainNameField.setDatasetFieldType(new DatasetFieldType(DatasetFieldConstant.authorName, FieldType.TEXT, false));
+        plainNameField.setSingleValue("Smith, John");
+        plainAuthor.setName(plainNameField);
+        DatasetField plainAffiliationField = new DatasetField();
+        plainAffiliationField.setDatasetFieldType(
+                new DatasetFieldType(DatasetFieldConstant.authorAffiliation, FieldType.TEXT, false));
+        plainAffiliationField.setSingleValue("Some Institute of Technology");
+        plainAuthor.setAffiliation(plainAffiliationField);
+
+        DoiMetadata doiMetadata = new DoiMetadata();
+        doiMetadata.setAuthors(List.of(author, plainAuthor));
+        Dataset dataset = resourceTypeTestDataset(DatasetType.DATASET_TYPE_DATASET);
+
+        DatasetFieldServiceBean mockService = Mockito.mock(DatasetFieldServiceBean.class);
+        Mockito.when(mockService.getExternalVocabularyValue("https://ror.org/03ths8210"))
+                .thenReturn(JsonUtil.createObjectBuilder()
+                        .add("termName", "Universidad Carlos III de Madrid").build());
+        jakarta.enterprise.inject.spi.CDI<Object> mockCdi = Mockito.mock(jakarta.enterprise.inject.spi.CDI.class);
+        jakarta.enterprise.inject.Instance<Object> mockInstance = Mockito.mock(jakarta.enterprise.inject.Instance.class);
+        Mockito.when(mockCdi.select(Mockito.any(Class.class))).thenReturn(mockInstance);
+        Mockito.when(mockCdi.select(Mockito.any(Class.class), Mockito.any(java.lang.annotation.Annotation[].class)))
+                .thenReturn(mockInstance);
+        Mockito.when(mockInstance.get()).thenReturn(mockService);
+
+        String xml;
+        try (MockedStatic<jakarta.enterprise.inject.spi.CDI> cdiMock =
+                Mockito.mockStatic(jakarta.enterprise.inject.spi.CDI.class)) {
+            cdiMock.when(jakarta.enterprise.inject.spi.CDI::current).thenReturn(mockCdi);
+            xml = new XmlMetadataTemplate(doiMetadata).generateXML(dataset);
+        }
+
+        assertTrue(xml.contains("affiliationIdentifier=\"https://ror.org/03ths8210\""), xml);
+        assertTrue(xml.contains(">Universidad Carlos III de Madrid</affiliation>"), xml);
+        assertTrue(xml.contains(">Some Institute of Technology</affiliation>"), xml);
+        assertFalse(xml.contains("deptMadrono"), xml);
+        assertFalse(xml.contains("uc3m0002"), xml);
     }
 
     private Dataset resourceTypeTestDataset(String typeName) {

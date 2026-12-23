@@ -30,6 +30,7 @@ import edu.harvard.iq.dataverse.util.PersonOrOrgUtil;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
 import edu.harvard.iq.dataverse.pidproviders.doi.XmlMetadataTemplate;
+import edu.harvard.iq.dataverse.pidproviders.doi.datacite.DOIDataCiteRegisterService;
 import edu.harvard.iq.dataverse.pidproviders.handle.HandlePidProvider;
 import edu.harvard.iq.dataverse.util.AffiliationResolverUtil;
 import edu.harvard.iq.dataverse.util.BundleUtil;
@@ -114,9 +115,15 @@ public class OpenAireExportUtil {
         //
         // See also: https://schema.datacite.org/meta/kernel-4.0/doc/DataCite-MetadataKernel_v4.0.pdf
         // Table 1: DataCite Mandatory Properties
-        // set language 
-        //String language = getLanguage(xmlw, version);
+        // set language
+        // MADROÑO BEGIN. The language variable is also used as xml:lang on
+        // titles/subjects/descriptions; keep it null so those elements are
+        // unchanged, and use the dataset language only for the <language>
+        // element below (first citation language, ISO 639-1), matching the
+        // DataCite registration XML. Previously no language was exported.
         String language = null;
+        String languageCode = getLanguage(xmlw, version);
+        // MADROÑO END
 
         // 1, Identifier (with mandatory type sub-property) (M)
         writeIdentifierElement(xmlw, globalId.asURL(), language);
@@ -149,7 +156,7 @@ public class OpenAireExportUtil {
         writeDatesElement(xmlw, version, language);
 
         // 9, Language (MA), language
-        writeFullElement(xmlw, null, "language", null, language, null);
+        writeFullElement(xmlw, null, "language", null, languageCode, null);
 
         // 10, ResourceType (with mandatory general type 
         //      description sub- property) (M)
@@ -198,19 +205,24 @@ public class OpenAireExportUtil {
      * @throws XMLStreamException
      */
     public static String getLanguage(XMLStreamWriter xmlw, DatasetVersionDTO datasetVersionDTO) throws XMLStreamException {
-        String language = null;
-
-        // set the default language (using language attribute)
+        // MADROÑO BEGIN. Return the ISO 639-1 code of the first citation
+        // language (the DTO carries the English display name, e.g.
+        // "Spanish, Castilian"), even when several languages are present.
+        // Null when there is no language or it has no ISO 639-1 code, so no
+        // <language> element is written.
+        if (datasetVersionDTO == null || datasetVersionDTO.getMetadataBlocks() == null) {
+            return null;
+        }
         for (Map.Entry<String, MetadataBlockDTO> entry : datasetVersionDTO.getMetadataBlocks().entrySet()) {
             String key = entry.getKey();
             MetadataBlockDTO value = entry.getValue();
-            if ("citation".equals(key)) {
+            if ("citation".equals(key) && value != null && value.getFields() != null) {
                 for (FieldDTO fieldDTO : value.getFields()) {
-                    if (DatasetFieldConstant.language.equals(fieldDTO.getTypeName())) {
-                        for (String language_found : fieldDTO.getMultipleVocab()) {
-                            if (StringUtils.isNotBlank(language_found)) {
-                                language = language_found;
-                                break;
+                    if (DatasetFieldConstant.language.equals(fieldDTO.getTypeName())
+                            && fieldDTO.getMultipleVocab() != null) {
+                        for (String languageFound : fieldDTO.getMultipleVocab()) {
+                            if (StringUtils.isNotBlank(languageFound)) {
+                                return DOIDataCiteRegisterService.getIso6391LanguageCode(languageFound);
                             }
                         }
                     }
@@ -218,7 +230,8 @@ public class OpenAireExportUtil {
             }
         }
 
-        return language;
+        return null;
+        // MADROÑO END
     }
 
     /**
@@ -773,7 +786,16 @@ public class OpenAireExportUtil {
         }
 
         if (StringUtils.isNotBlank(contributorAffiliation)) {
-            writeFullElement(xmlw, null, "affiliation", null, contributorAffiliation, language);
+            // MADROÑO BEGIN. Resolve ROR affiliations like creators do, so a
+            // "https://ror.org/<id> deptMadrono:<deptId>" value exports the
+            // organisation name with ROR attributes and never the
+            // department. Plain-text affiliations are written unchanged.
+            RorAffiliationDetails details = AffiliationResolverUtil.resolveRorDetails(contributorAffiliation);
+            Map<String, String> attributeMap = new HashMap<>();
+            attributeMap.putAll(details.getAttributes());
+            writeFullElement(xmlw, null, "affiliation", attributeMap,
+                    StringEscapeUtils.escapeXml10(details.getOrgName()), language);
+            // MADROÑO END
         }
         xmlw.writeEndElement(); // </contributor>
     }
