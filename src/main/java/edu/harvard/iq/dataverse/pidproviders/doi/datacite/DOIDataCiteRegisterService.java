@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -49,7 +50,55 @@ public class DOIDataCiteRegisterService {
             }
         }
         return languageCodesMap.get (langName);
-    }    
+    }
+
+    /**
+     * MADROÑO. Convert a citation language to the ISO 639-1 code DataCite
+     * expects as the primary language. Accepts the controlled vocabulary
+     * identifier (ISO 639-3, e.g. "spa"), an ISO 639-1 code already (e.g.
+     * "es"), or the English language name as stored in the citation block
+     * (e.g. "Spanish, Castilian"). Returns null when there is no ISO 639-1
+     * code for the language (e.g. Asturian, "Not applicable"), so callers
+     * skip the language element instead of writing an empty or "null" value.
+     */
+    public static String getIso6391LanguageCode(String language) {
+        if (language == null) {
+            return null;
+        }
+        String value = language.trim();
+        if (value.isEmpty() || "null".equalsIgnoreCase(value)) {
+            return null;
+        }
+        String lower = value.toLowerCase(Locale.ROOT);
+        if (lower.matches("[a-z]{2}")) {
+            return lower;
+        }
+        if (lower.matches("[a-z]{3}")) {
+            for (String iso1 : Locale.getISOLanguages()) {
+                if (lower.equals(new Locale(iso1).getISO3Language())) {
+                    return iso1;
+                }
+            }
+            return null;
+        }
+        String code = getLanguageCode(value);
+        if (code == null) {
+            // Citation values use commas ("Spanish, Castilian") where the
+            // code table above uses semicolons ("Spanish; Castilian").
+            code = getLanguageCode(value.replace(", ", "; "));
+        }
+        if (code == null) {
+            // Fall back to each part of a compound name, e.g.
+            // "Castilian, Spanish" -> "Spanish".
+            for (String part : value.split("[,;]")) {
+                code = getLanguageCode(part.trim());
+                if (code != null) {
+                    break;
+                }
+            }
+        }
+        return code != null && code.matches("[a-z]{2}") ? code : null;
+    }
     // MADROÑO END. Send language to DataCite
 
     private static final Logger logger = Logger.getLogger(DOIDataCiteRegisterService.class.getCanonicalName());

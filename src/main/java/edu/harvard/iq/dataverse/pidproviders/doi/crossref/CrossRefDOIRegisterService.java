@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.harvard.iq.dataverse.*;
 import edu.harvard.iq.dataverse.pidproviders.AbstractPidProvider;
 import edu.harvard.iq.dataverse.pidproviders.doi.XmlMetadataTemplate;
+import edu.harvard.iq.dataverse.util.AffiliationResolverUtil;
 import jakarta.enterprise.inject.spi.CDI;
 import org.apache.commons.text.StringEscapeUtils;
 
@@ -189,7 +190,8 @@ class CrossRefMetadataTemplate {
 
                 if (author.getAffiliation() != null && !author.getAffiliation().getDisplayValue().isEmpty()) {
                     contributorsElement.append("<affiliations><institution><institution_name>")
-                            .append(author.getAffiliation().getDisplayValue())
+                            // MADROÑO: never send the deptMadrono department.
+                            .append(AffiliationResolverUtil.normalizeAffiliation(author.getAffiliation().getDisplayValue()))
                             .append("</institution_name></institution></affiliations>");
                 }
 

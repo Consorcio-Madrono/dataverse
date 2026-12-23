@@ -30,8 +30,10 @@ import edu.harvard.iq.dataverse.util.PersonOrOrgUtil;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
 import edu.harvard.iq.dataverse.pidproviders.doi.XmlMetadataTemplate;
+import edu.harvard.iq.dataverse.pidproviders.doi.datacite.DOIDataCiteRegisterService;
 import edu.harvard.iq.dataverse.pidproviders.handle.HandlePidProvider;
 import edu.harvard.iq.dataverse.util.AffiliationResolverUtil;
+import edu.harvard.iq.dataverse.util.RelatedDatasetDoiUtil;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import java.util.regex.Matcher;
@@ -114,9 +116,15 @@ public class OpenAireExportUtil {
         //
         // See also: https://schema.datacite.org/meta/kernel-4.0/doc/DataCite-MetadataKernel_v4.0.pdf
         // Table 1: DataCite Mandatory Properties
-        // set language 
-        //String language = getLanguage(xmlw, version);
+        // set language
+        // MADROÑO BEGIN. The language variable is also used as xml:lang on
+        // titles/subjects/descriptions; keep it null so those elements are
+        // unchanged, and use the dataset language only for the <language>
+        // element below (first citation language, ISO 639-1), matching the
+        // DataCite registration XML. Previously no language was exported.
         String language = null;
+        String languageCode = getLanguage(xmlw, version);
+        // MADROÑO END
 
         // 1, Identifier (with mandatory type sub-property) (M)
         writeIdentifierElement(xmlw, globalId.asURL(), language);
@@ -149,7 +157,7 @@ public class OpenAireExportUtil {
         writeDatesElement(xmlw, version, language);
 
         // 9, Language (MA), language
-        writeFullElement(xmlw, null, "language", null, language, null);
+        writeFullElement(xmlw, null, "language", null, languageCode, null);
 
         // 10, ResourceType (with mandatory general type 
         //      description sub- property) (M)
@@ -198,19 +206,24 @@ public class OpenAireExportUtil {
      * @throws XMLStreamException
      */
     public static String getLanguage(XMLStreamWriter xmlw, DatasetVersionDTO datasetVersionDTO) throws XMLStreamException {
-        String language = null;
-
-        // set the default language (using language attribute)
+        // MADROÑO BEGIN. Return the ISO 639-1 code of the first citation
+        // language (the DTO carries the English display name, e.g.
+        // "Spanish, Castilian"), even when several languages are present.
+        // Null when there is no language or it has no ISO 639-1 code, so no
+        // <language> element is written.
+        if (datasetVersionDTO == null || datasetVersionDTO.getMetadataBlocks() == null) {
+            return null;
+        }
         for (Map.Entry<String, MetadataBlockDTO> entry : datasetVersionDTO.getMetadataBlocks().entrySet()) {
             String key = entry.getKey();
             MetadataBlockDTO value = entry.getValue();
-            if ("citation".equals(key)) {
+            if ("citation".equals(key) && value != null && value.getFields() != null) {
                 for (FieldDTO fieldDTO : value.getFields()) {
-                    if (DatasetFieldConstant.language.equals(fieldDTO.getTypeName())) {
-                        for (String language_found : fieldDTO.getMultipleVocab()) {
-                            if (StringUtils.isNotBlank(language_found)) {
-                                language = language_found;
-                                break;
+                    if (DatasetFieldConstant.language.equals(fieldDTO.getTypeName())
+                            && fieldDTO.getMultipleVocab() != null) {
+                        for (String languageFound : fieldDTO.getMultipleVocab()) {
+                            if (StringUtils.isNotBlank(languageFound)) {
+                                return DOIDataCiteRegisterService.getIso6391LanguageCode(languageFound);
                             }
                         }
                     }
@@ -218,7 +231,8 @@ public class OpenAireExportUtil {
             }
         }
 
-        return language;
+        return null;
+        // MADROÑO END
     }
 
     /**
@@ -773,7 +787,16 @@ public class OpenAireExportUtil {
         }
 
         if (StringUtils.isNotBlank(contributorAffiliation)) {
-            writeFullElement(xmlw, null, "affiliation", null, contributorAffiliation, language);
+            // MADROÑO BEGIN. Resolve ROR affiliations like creators do, so a
+            // "https://ror.org/<id> deptMadrono:<deptId>" value exports the
+            // organisation name with ROR attributes and never the
+            // department. Plain-text affiliations are written unchanged.
+            RorAffiliationDetails details = AffiliationResolverUtil.resolveRorDetails(contributorAffiliation);
+            Map<String, String> attributeMap = new HashMap<>();
+            attributeMap.putAll(details.getAttributes());
+            writeFullElement(xmlw, null, "affiliation", attributeMap,
+                    StringEscapeUtils.escapeXml10(details.getOrgName()), language);
+            // MADROÑO END
         }
         xmlw.writeEndElement(); // </contributor>
     }
@@ -1027,6 +1050,9 @@ public class OpenAireExportUtil {
     public static void writeRelatedIdentifierElement(XMLStreamWriter xmlw, DatasetVersionDTO datasetVersionDTO, String language) throws XMLStreamException {
         // relatedIdentifiers -> relatedIdentifier with relatedIdentifierType and relationType attributes
         boolean relatedIdentifier_check = false;
+        // MADROÑO: DOIs already sent, so a related-dataset DOI found in free
+        // text is never sent twice.
+        Set<String> writtenDois = new HashSet<>();
         HashMap relatedIdentifierTypeMap = new HashMap();
         {
             relatedIdentifierTypeMap.put("ARK".toLowerCase(), "ARK");
@@ -1113,6 +1139,13 @@ public class OpenAireExportUtil {
                                     }
                                     writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedIdentifier, language);
                                 }
+                                // MADROÑO: remember DOIs sent for publications.
+                                for (String doi : RelatedDatasetDoiUtil.extractDois(relatedIdentifier)) {
+                                    writtenDois.add(doi.toLowerCase(Locale.ROOT));
+                                }
+                                if ("DOI".equals(relatedIdentifierType) && StringUtils.isNotBlank(relatedIdentifier)) {
+                                    writtenDois.add(relatedIdentifier.toLowerCase(Locale.ROOT));
+                                }
                             } else if(relatedIdentifier != null) {
                                 //12307 guess at type
                                 // See if it is a GlobalID we know
@@ -1154,10 +1187,49 @@ public class OpenAireExportUtil {
 
                                 if (StringUtils.isNotBlank(relatedIdentifier) && StringUtils.isNotBlank(relatedIdentifierType)) {
                                     relatedIdentifier_check = writeOpenTag(xmlw, "relatedIdentifiers", relatedIdentifier_check);
-                                    writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedIdentifier, language);              
+                                    writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedIdentifier, language);
+                                    // MADROÑO: remember DOIs sent for publications.
+                                    for (String doi : RelatedDatasetDoiUtil.extractDois(relatedIdentifier)) {
+                                        writtenDois.add(doi.toLowerCase(Locale.ROOT));
+                                    }
+                                    if ("DOI".equals(relatedIdentifierType)) {
+                                        writtenDois.add(relatedIdentifier.toLowerCase(Locale.ROOT));
+                                    }
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+        // MADROÑO (Marisa's request): relatedDatasets is free text with no
+        // identifier subfield, so search each value for a DOI and send it as
+        // a related dataset, like related publications above. The DataCite
+        // relationType list has no generic IsRelatedTo; the dataset
+        // references the related dataset, so References is the closest
+        // valid value.
+        for (Map.Entry<String, MetadataBlockDTO> entry : datasetVersionDTO.getMetadataBlocks().entrySet()) {
+            if (!"citation".equals(entry.getKey())) {
+                continue;
+            }
+            for (FieldDTO fieldDTO : entry.getValue().getFields()) {
+                if (!DatasetFieldConstant.relatedDatasets.equals(fieldDTO.getTypeName())) {
+                    continue;
+                }
+                List<String> values = Boolean.TRUE.equals(fieldDTO.getMultiple())
+                        ? fieldDTO.getMultiplePrimitive()
+                        : List.of(fieldDTO.getSinglePrimitive());
+                for (String value : values) {
+                    for (String doi : RelatedDatasetDoiUtil.extractDois(value)) {
+                        if (!writtenDois.add(doi.toLowerCase(Locale.ROOT))) {
+                            continue;
+                        }
+                        Map<String, String> relatedIdentifier_map = new HashMap<>();
+                        relatedIdentifier_map.put(relatedIdentifierTypeKey, "DOI");
+                        relatedIdentifier_map.put("relationType", "References");
+                        relatedIdentifier_map.put("resourceTypeGeneral", "Dataset");
+                        relatedIdentifier_check = writeOpenTag(xmlw, "relatedIdentifiers", relatedIdentifier_check);
+                        writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, doi, language);
                     }
                 }
             }

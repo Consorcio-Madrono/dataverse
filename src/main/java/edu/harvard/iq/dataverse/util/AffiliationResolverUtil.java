@@ -19,6 +19,23 @@ import java.util.function.Function;
 public class AffiliationResolverUtil {
 
     /**
+     * MADROÑO. Department vocabulary feature: affiliations can be stored as
+     * "https://ror.org/&lt;id&gt; deptMadrono:&lt;deptId&gt;". Only the ROR
+     * identifies the organisation, so drop everything after it; the
+     * department must never be sent in exported metadata. Plain-text
+     * affiliations (and a bare ROR) are returned unchanged.
+     */
+    public static String normalizeAffiliation(String rawAffiliation) {
+        if (rawAffiliation != null && rawAffiliation.startsWith("https://ror.org")) {
+            int spaceIndex = rawAffiliation.indexOf(' ');
+            if (spaceIndex != -1) {
+                return rawAffiliation.substring(0, spaceIndex);
+            }
+        }
+        return rawAffiliation;
+    }
+
+    /**
      * Resolves ROR details from an affiliation string and external vocabulary
      * lookup function.
      *
@@ -30,10 +47,12 @@ public class AffiliationResolverUtil {
             String rawAffiliation) {
 
         Map<String, String> attributeMap = new HashMap<>();
-        String orgName = rawAffiliation;
+        // MADROÑO: strip any deptMadrono department suffix before resolving.
+        String affiliation = normalizeAffiliation(rawAffiliation);
+        String orgName = affiliation;
 
-        if (ExternalIdentifier.ROR.isValidIdentifier(rawAffiliation)) {
-            JsonObject jo = getExternalVocabularyValue(rawAffiliation);
+        if (affiliation != null && ExternalIdentifier.ROR.isValidIdentifier(affiliation)) {
+            JsonObject jo = getExternalVocabularyValue(affiliation);
             if (jo != null && jo.containsKey("termName")) {
                 JsonValue termName = jo.get("termName");
                 if (termName.getValueType() == JsonValue.ValueType.STRING) {
@@ -43,7 +62,7 @@ public class AffiliationResolverUtil {
 
             attributeMap.put("schemeURI", "https://ror.org");
             attributeMap.put("affiliationIdentifierScheme", "ROR");
-            attributeMap.put("affiliationIdentifier", rawAffiliation);
+            attributeMap.put("affiliationIdentifier", affiliation);
         }
 
         return new RorAffiliationDetails(orgName, attributeMap);

@@ -27,6 +27,7 @@ import edu.harvard.iq.dataverse.pidproviders.PidUtil;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 
 
+import edu.harvard.iq.dataverse.util.AffiliationResolverUtil;
 import edu.harvard.iq.dataverse.util.SystemConfig;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import edu.harvard.iq.dataverse.util.xml.XmlPrinter;
@@ -969,7 +970,7 @@ public class DdiExportUtil {
                             }
                             if (!authorName.isEmpty()){
                                 xmlw.writeStartElement("AuthEnty"); 
-                                XmlWriterUtil.writeAttribute(xmlw,"affiliation",authorAffiliation);
+                                XmlWriterUtil.writeAttribute(xmlw,"affiliation",AffiliationResolverUtil.normalizeAffiliation(authorAffiliation)); // MADROÑO: never export the deptMadrono department
                                 xmlw.writeCharacters(authorName);
                                 xmlw.writeEndElement(); //AuthEnty
                             }
@@ -1030,7 +1031,7 @@ public class DdiExportUtil {
                             // TODO: Since datasetContactEmail is a required field but datasetContactName is not consider not checking if datasetContactName is empty so we can write out datasetContactEmail.
                             if (!datasetContactName.isEmpty()){
                                 xmlw.writeStartElement("contact"); 
-                                XmlWriterUtil.writeAttribute(xmlw,"affiliation",datasetContactAffiliation);
+                                XmlWriterUtil.writeAttribute(xmlw,"affiliation",AffiliationResolverUtil.normalizeAffiliation(datasetContactAffiliation)); // MADROÑO: never export the deptMadrono department
                                 XmlWriterUtil.writeAttribute(xmlw,"email",datasetContactEmail);
                                 xmlw.writeCharacters(datasetContactName);
                                 xmlw.writeEndElement(); //AuthEnty
@@ -1074,7 +1075,7 @@ public class DdiExportUtil {
                             }
                             if (!producerName.isEmpty()) {
                                 xmlw.writeStartElement("producer");
-                                XmlWriterUtil.writeAttribute(xmlw, "affiliation", producerAffiliation);
+                                XmlWriterUtil.writeAttribute(xmlw,"affiliation",AffiliationResolverUtil.normalizeAffiliation(producerAffiliation)); // MADROÑO: never export the deptMadrono department
                                 XmlWriterUtil.writeAttribute(xmlw, "abbr", producerAbbreviation);
                                 //XmlWriterUtil.writeAttribute(xmlw, "role", producerLogo);
                                 xmlw.writeCharacters(producerName);
@@ -1134,7 +1135,7 @@ public class DdiExportUtil {
                                 if(DvObjectContainer.isMetadataLanguageSet(lang)) {
                                     xmlw.writeAttribute("xml:lang", lang);
                                 }
-                                XmlWriterUtil.writeAttribute(xmlw, "affiliation", distributorAffiliation);
+                                XmlWriterUtil.writeAttribute(xmlw,"affiliation",AffiliationResolverUtil.normalizeAffiliation(distributorAffiliation)); // MADROÑO: never export the deptMadrono department
                                 XmlWriterUtil.writeAttribute(xmlw, "abbr", distributorAbbreviation);
                                 XmlWriterUtil.writeAttribute(xmlw, "URI", distributorURL);
                                 xmlw.writeCharacters(distributorName);
