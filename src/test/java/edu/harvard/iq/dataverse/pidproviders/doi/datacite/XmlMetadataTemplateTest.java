@@ -259,6 +259,84 @@ public class XmlMetadataTemplateTest {
         assertFalse(xml.contains("uc3m0002"), xml);
     }
 
+    /**
+     * MADROÑO (Marisa's request): a DOI buried in the free-text
+     * relatedDatasets field is sent to DataCite as a relatedIdentifier for a
+     * related dataset, once only, even when the same DOI is also a related
+     * publication; values without a DOI add nothing.
+     */
+    @Test
+    public void testRelatedDatasetDoiExtractedOnce() {
+        Dataset dataset = resourceTypeTestDataset(DatasetType.DATASET_TYPE_DATASET);
+        DatasetVersion version = dataset.getLatestVersionForCopy();
+
+        // Related publication with DOI 10.21950/ABCDEF.
+        DatasetField publicationField = new DatasetField();
+        publicationField.setDatasetVersion(version);
+        publicationField.setDatasetFieldType(
+                new DatasetFieldType(DatasetFieldConstant.publication, FieldType.NONE, true));
+        DatasetFieldCompoundValue publicationValue = new DatasetFieldCompoundValue();
+        publicationValue.setParentDatasetField(publicationField);
+        publicationValue.setChildDatasetFields(new ArrayList<>(List.of(
+                subField(DatasetFieldConstant.publicationIDType, "doi"),
+                subField(DatasetFieldConstant.publicationIDNumber, "10.21950/ABCDEF"))));
+        publicationField.setDatasetFieldCompoundValues(new ArrayList<>(List.of(publicationValue)));
+        version.getDatasetFields().add(publicationField);
+
+        // Related datasets: same DOI in a citation, a second DOI, the
+        // dataset's own DOI, and a value with no DOI.
+        DatasetField relatedField = new DatasetField();
+        relatedField.setDatasetVersion(version);
+        relatedField.setDatasetFieldType(
+                new DatasetFieldType(DatasetFieldConstant.relatedDatasets, FieldType.TEXTBOX, true));
+        List<DatasetFieldValue> values = new ArrayList<>();
+        for (String value : List.of(
+                "Smith, Jane (2024). Earlier data. https://doi.org/10.21950/ABCDEF.",
+                "See also doi:10.7910/DVN/TJCLKP for the previous wave.",
+                "This dataset itself: 10.5072/FK2/ABCDEF",
+                "An unpublished related dataset with no identifier.")) {
+            DatasetFieldValue fieldValue = new DatasetFieldValue(relatedField);
+            fieldValue.setValue(value);
+            values.add(fieldValue);
+        }
+        relatedField.setDatasetFieldValues(values);
+        version.getDatasetFields().add(relatedField);
+
+        String xml = new XmlMetadataTemplate(new DoiMetadata()).generateXML(dataset);
+
+        // Publication DOI once (IsSupplementTo), related-dataset DOI once
+        // (References, resourceTypeGeneral Dataset), own DOI not repeated.
+        assertEquals(1, xml.split("10\\.21950/ABCDEF", -1).length - 1, xml);
+        assertEquals(1, xml.split("10\\.7910/DVN/TJCLKP", -1).length - 1, xml);
+        assertTrue(xml.contains("relationType=\"References\""), xml);
+        assertTrue(xml.contains("resourceTypeGeneral=\"Dataset\""), xml);
+        assertTrue(xml.contains("relatedIdentifierType=\"DOI\""), xml);
+        assertFalse(xml.contains("unpublished"), xml);
+    }
+
+    @Test
+    public void testRelatedDatasetWithoutDoiAddsNothing() {
+        Dataset dataset = resourceTypeTestDataset(DatasetType.DATASET_TYPE_DATASET);
+        DatasetVersion version = dataset.getLatestVersionForCopy();
+        DatasetField relatedField = new DatasetField();
+        relatedField.setDatasetVersion(version);
+        relatedField.setDatasetFieldType(
+                new DatasetFieldType(DatasetFieldConstant.relatedDatasets, FieldType.TEXTBOX, true));
+        relatedField.setSingleValue("An unpublished related dataset with no identifier.");
+        version.getDatasetFields().add(relatedField);
+
+        String xml = new XmlMetadataTemplate(new DoiMetadata()).generateXML(dataset);
+
+        assertFalse(xml.contains("<relatedIdentifiers>"), xml);
+    }
+
+    private DatasetField subField(String typeName, String value) {
+        DatasetField field = new DatasetField();
+        field.setDatasetFieldType(new DatasetFieldType(typeName, FieldType.TEXT, false));
+        field.setSingleValue(value);
+        return field;
+    }
+
     private Dataset resourceTypeTestDataset(String typeName) {
         Dataset dataset = new Dataset();
         dataset.setGlobalId(new GlobalId("doi", "10.5072", "FK2/ABCDEF", null, null, null));

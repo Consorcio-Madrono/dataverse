@@ -43,6 +43,7 @@ import edu.harvard.iq.dataverse.pidproviders.perma.PermaLinkPidProvider;
 import edu.harvard.iq.dataverse.util.AffiliationResolverUtil;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.PersonOrOrgUtil;
+import edu.harvard.iq.dataverse.util.RelatedDatasetDoiUtil;
 import edu.harvard.iq.dataverse.util.xml.XmlPrinter;
 import edu.harvard.iq.dataverse.util.xml.XmlWriterUtil;
 import jakarta.enterprise.inject.spi.CDI;
@@ -1028,6 +1029,14 @@ public class XmlMetadataTemplate {
         Map<String, String> attributes = new HashMap<String, String>();
 
         if (dvObject instanceof Dataset dataset) {
+            // MADROÑO: DOIs already sent as relatedIdentifiers, so a related
+            // dataset DOI found in free text is never sent twice. The
+            // dataset's own DOI is seeded too: it cannot be related to itself.
+            Set<String> writtenDois = new HashSet<>();
+            if (dataset.getGlobalId() != null
+                    && AbstractDOIProvider.DOI_PROTOCOL.equals(dataset.getGlobalId().getProtocol())) {
+                writtenDois.add(dataset.getGlobalId().asRawIdentifier().toLowerCase(java.util.Locale.ROOT));
+            }
             List<DatasetRelPublication> relatedPublications = dataset.getLatestVersionForCopy().getRelatedPublications();
             if (!relatedPublications.isEmpty()) {
                 for (DatasetRelPublication relatedPub : relatedPublications) {
@@ -1145,6 +1154,36 @@ public class XmlMetadataTemplate {
                         attributes.put("relationType", relationType);
                         relatedIdentifiersWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "relatedIdentifiers", relatedIdentifiersWritten);
                         XmlWriterUtil.writeFullElementWithAttributes(xmlw, "relatedIdentifier", attributes, relatedIdentifier);
+                        if ("DOI".equals(pubIdType)) {
+                            writtenDois.add(relatedIdentifier.toLowerCase(java.util.Locale.ROOT));
+                        }
+                    }
+                }
+            }
+            // MADROÑO (Marisa's request): relatedDatasets is free text with no
+            // identifier subfield, so search each value for a DOI and send it
+            // as a related dataset, like related publications above. The
+            // DataCite relationType list has no generic IsRelatedTo; the
+            // dataset references the related dataset, so References is the
+            // closest valid value.
+            DatasetVersion latestVersion = dataset.getLatestVersionForCopy();
+            if (latestVersion != null && latestVersion.getDatasetFields() != null) {
+                for (DatasetField dsf : latestVersion.getDatasetFields()) {
+                    if (!DatasetFieldConstant.relatedDatasets.equals(dsf.getDatasetFieldType().getName())) {
+                        continue;
+                    }
+                    for (Object value : dsf.getValues_nondisplay()) {
+                        for (String doi : RelatedDatasetDoiUtil.extractDois((String) value)) {
+                            if (!writtenDois.add(doi.toLowerCase(java.util.Locale.ROOT))) {
+                                continue;
+                            }
+                            attributes.clear();
+                            attributes.put(relatedIdentifierTypeKey, "DOI");
+                            attributes.put("relationType", "References");
+                            attributes.put("resourceTypeGeneral", "Dataset");
+                            relatedIdentifiersWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "relatedIdentifiers", relatedIdentifiersWritten);
+                            XmlWriterUtil.writeFullElementWithAttributes(xmlw, "relatedIdentifier", attributes, doi);
+                        }
                     }
                 }
             }

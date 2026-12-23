@@ -7,6 +7,7 @@ package edu.harvard.iq.dataverse.export;
 
 import com.google.gson.Gson;
 
+import edu.harvard.iq.dataverse.DatasetFieldConstant;
 import edu.harvard.iq.dataverse.GlobalId;
 import edu.harvard.iq.dataverse.api.dto.AlternativePersistentIdentifierDTO;
 import edu.harvard.iq.dataverse.api.dto.DatasetDTO;
@@ -26,6 +27,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
@@ -696,6 +698,49 @@ public class OpenAireExportUtilTest {
                 + "RelatedPublicationIDNumber2</relatedIdentifier>"
                 + "</relatedIdentifiers>",
                 stringWriter.toString());
+    }
+
+    /**
+     * MADROÑO (Marisa's request): a DOI buried in the free-text
+     * relatedDatasets field is sent as a relatedIdentifier for a related
+     * dataset, once only, even when the same DOI is also a related
+     * publication; values without a DOI add nothing.
+     */
+    @Test
+    public void testWriteRelatedDatasetDoiElement() throws XMLStreamException, IOException {
+        DatasetDTO datasetDto = mapObjectFromJsonTestFile("export/dataset-all-defaults.txt", DatasetDTO.class);
+        DatasetVersionDTO dto = datasetDto.getDatasetVersion();
+        dto.setFiles(new ArrayList<>());
+
+        // Related publication with DOI 10.21950/ABCDEF.
+        HashSet<FieldDTO> publication = new HashSet<>();
+        publication.add(FieldDTO.createPrimitiveFieldDTO(
+                DatasetFieldConstant.publicationIDType, "doi"));
+        publication.add(FieldDTO.createPrimitiveFieldDTO(
+                DatasetFieldConstant.publicationIDNumber, "10.21950/ABCDEF"));
+        dto.getMetadataBlocks().get("citation").getFields().add(
+                FieldDTO.createMultipleCompoundFieldDTO(
+                        DatasetFieldConstant.publication, List.of(publication)));
+
+        // Related datasets: same DOI in a citation, a second DOI, and a
+        // value with no DOI.
+        dto.getMetadataBlocks().get("citation").getFields().add(
+                FieldDTO.createMultiplePrimitiveFieldDTO(
+                        DatasetFieldConstant.relatedDatasets,
+                        List.of("Smith, Jane (2024). Earlier data. https://doi.org/10.21950/ABCDEF.",
+                                "See also doi:10.7910/DVN/TJCLKP for the previous wave.",
+                                "An unpublished related dataset with no identifier.")));
+
+        OpenAireExportUtil.writeRelatedIdentifierElement(xmlWriter, dto, null);
+        xmlWriter.flush();
+
+        String xml = stringWriter.toString();
+        assertEquals(1, xml.split("10\\.21950/ABCDEF", -1).length - 1, xml);
+        assertEquals(1, xml.split("10\\.7910/DVN/TJCLKP", -1).length - 1, xml);
+        assertTrue(xml.contains("relationType=\"References\""), xml);
+        assertTrue(xml.contains("resourceTypeGeneral=\"Dataset\""), xml);
+        assertTrue(xml.contains("relatedIdentifierType=\"DOI\""), xml);
+        assertFalse(xml.contains("unpublished"), xml);
     }
 
     /**
